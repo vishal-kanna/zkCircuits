@@ -1,0 +1,40 @@
+package cubic
+
+import (
+	"log"
+
+	"github.com/consensys/gnark-crypto/ecc"
+	"github.com/consensys/gnark/backend/groth16"
+	"github.com/consensys/gnark/frontend"
+	"github.com/consensys/gnark/frontend/cs/r1cs"
+)
+
+func CubicCircuitVerify() {
+
+	var circuit CubicCircuit
+	ccs, _ := frontend.Compile(ecc.BN254.ScalarField(), r1cs.NewBuilder, &circuit)
+
+	// fmt.Println("ccs--------", ccs)
+	pk, vk, _ := groth16.Setup(ccs)
+
+	assignment := CubicCircuit{X: 2, Y: 8}
+	witness, err := frontend.NewWitness(&assignment, ecc.BN254.ScalarField())
+	if err != nil {
+		log.Fatal("error while generating witness")
+	}
+	publicWitness, err := witness.Public()
+	if err != nil {
+		log.Fatal("error while generating Public witness")
+	}
+	proof, err := groth16.Prove(ccs, pk, witness)
+
+	if err != nil {
+		log.Fatal("error while generating the proof")
+	}
+
+	err = groth16.Verify(proof, vk, publicWitness)
+
+	if err != nil {
+		log.Fatal("error while verifying the proof")
+	}
+}
