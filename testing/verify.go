@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"crypto/rand"
 	"fmt"
-	"hash"
 	"log"
+	"math/big"
+
+	"hash"
 
 	"github.com/consensys/gnark-crypto/accumulator/merkletree"
 	"github.com/consensys/gnark-crypto/ecc"
 	"github.com/consensys/gnark-crypto/ecc/bn254/fr"
-	bls12381_mimc "github.com/consensys/gnark-crypto/ecc/bn254/fr/mimc"
+
+	bn254mimc "github.com/consensys/gnark-crypto/ecc/bn254/fr/mimc"
 	cryptoeddsa "github.com/consensys/gnark-crypto/ecc/bn254/twistededwards/eddsa"
 	"github.com/consensys/gnark/backend/groth16"
 	"github.com/consensys/gnark/frontend"
@@ -20,11 +23,12 @@ import (
 
 const (
 	nbAccounts = 16 // Must match TreeDepth = 5 (2^5 = 32, but we use 16)
+	// TreeDepth  = 5  // Merkle tree depth
 )
 
 func VerifyTesting() {
 	// Initialize hash function
-	hFunc := bls12381_mimc.NewMiMC()
+	hFunc := bn254mimc.NewMiMC()
 
 	// Step 1: Generate test accounts with key pairs
 	fmt.Println("Step 1: Generating accounts...")
@@ -33,7 +37,7 @@ func VerifyTesting() {
 	// Sender is account 0, receiver is account 1
 	senderIdx := uint64(0)
 	receiverIdx := uint64(1)
-	transferAmount := uint64(100)
+	transferAmount := uint64(1)
 
 	// Step 2: Build initial Merkle tree
 	fmt.Println("Step 2: Building initial Merkle tree...")
@@ -79,13 +83,13 @@ func VerifyTesting() {
 		senderProofAfter, receiverProofAfter,
 	)
 
-	witness, err := frontend.NewWitness(assignment, ecc.BN254.ScalarField())
-	if err != nil {
-		log.Fatal("error while generating witness")
-	}
 	// Step 7: Compile circuit
 	fmt.Println("Step 7: Compiling circuit...")
 	var circuit SingleTransferCircuit
+	circuit.ReceiverProofBefore.Path = make([]frontend.Variable, TreeDepth)
+	circuit.SenderProofBefore.Path = make([]frontend.Variable, TreeDepth)
+	circuit.ReceiverProofAfter.Path = make([]frontend.Variable, TreeDepth)
+	circuit.SenderProofAfter.Path = make([]frontend.Variable, TreeDepth)
 	ccs, err := frontend.Compile(ecc.BN254.ScalarField(), r1cs.NewBuilder, &circuit)
 	if err != nil {
 		log.Fatal("Circuit compilation failed:", err)
@@ -99,6 +103,10 @@ func VerifyTesting() {
 		log.Fatal("Setup failed:", err)
 	}
 
+	witness, err := frontend.NewWitness(assignment, ecc.BN254.ScalarField())
+	if err != nil {
+		log.Fatal("error while generating witness")
+	}
 	// Step 9: Generate proof
 	fmt.Println("Step 9: Generating proof...")
 	proof, err := groth16.Prove(ccs, pk, witness)
@@ -121,6 +129,13 @@ func VerifyTesting() {
 	}
 	fmt.Println("✓ Proof verified successfully!")
 	fmt.Println("\n=== SUCCESS: Transfer proof generated and verified ===")
+
+	var sender big.Int
+	accountsAfter[0].balance.BigInt(&sender)
+	var receiver big.Int
+	accountsAfter[1].balance.BigInt(&receiver)
+	fmt.Printf("sender: %v\n", sender)
+	fmt.Printf("receiver: %v\n", receiver)
 }
 
 // Account represents a rollup account
@@ -174,7 +189,7 @@ func generateAccounts(n int) ([]Account, []cryptoeddsa.PrivateKey) {
 
 		// Give initial balance to first 2 accounts
 		if i < 2 {
-			accounts[i].balance.SetUint64(1000)
+			accounts[i].balance.SetUint64(100)
 		}
 	}
 
